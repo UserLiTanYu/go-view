@@ -102,6 +102,26 @@ export const reloadRoutePage = () => {
 }
 
 /**
+ * * 登录回跳路径是否安全（禁止协议跳转、禁止回到登录页）
+ */
+export const isSafeRedirect = (path?: unknown): path is string => {
+  if (typeof path !== 'string') return false
+  const value = path.trim()
+  if (!value.startsWith('/') || value.startsWith('//') || value.includes('://')) return false
+  const pathname = value.split('?')[0].split('#')[0]
+  if (pathname === PageEnum.BASE_LOGIN || pathname.startsWith(`${PageEnum.BASE_LOGIN}/`)) return false
+  return true
+}
+
+/**
+ * * 从路由 query 取出可用的登录回跳地址
+ */
+export const resolveLoginRedirect = (redirect: unknown): string | undefined => {
+  const raw = Array.isArray(redirect) ? redirect[0] : redirect
+  return isSafeRedirect(raw) ? raw : undefined
+}
+
+/**
  * * 退出登录
  */
 export const logout = async () => {

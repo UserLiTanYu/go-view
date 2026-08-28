@@ -81,13 +81,36 @@
                     </template>
                   </n-input>
                 </n-form-item>
-                <n-form-item>
-                  <div class="flex justify-between">
-                    <div class="flex-initial">
-                      <n-checkbox v-model:checked="autoLogin">{{
-                        $t('login.form_auto')
-                      }}</n-checkbox>
+                <n-form-item path="verCode">
+                  <div class="login-captcha">
+                    <n-input
+                      class="login-captcha-input"
+                      v-model:value="formInline.verCode"
+                      type="text"
+                      maxlength="8"
+                      :placeholder="$t('login.form_captcha')"
+                      @keydown.enter="handleSubmit"
+                    />
+                    <div
+                      class="login-captcha-image"
+                      :title="$t('login.form_captcha_refresh')"
+                      @click="refreshCaptcha"
+                    >
+                      <img
+                        v-if="captchaImage"
+                        :src="captchaImage"
+                        :alt="$t('login.form_captcha')"
+                      />
+                      <span v-else>{{ $t('login.form_captcha_refresh') }}</span>
                     </div>
+                  </div>
+                </n-form-item>
+                <n-form-item>
+                  <div>
+                    <n-checkbox v-model:checked="rememberAccount">{{
+                      $t('login.form_remember')
+                    }}</n-checkbox>
+                    <div class="login-remember-hint">{{ $t('login.form_auto_hint') }}</div>
                   </div>
                 </n-form-item>
                 <n-form-item>
@@ -118,36 +141,47 @@
 
 <script lang="ts" setup>
 import { reactive, ref, onMounted } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import shuffle from 'lodash/shuffle'
 import { carouselInterval } from '@/settings/designSetting'
 import { useSystemStore } from '@/store/modules/systemStore/systemStore'
 import { SystemStoreUserInfoEnum, SystemStoreEnum } from '@/store/modules/systemStore/systemStore.d'
-import { GoThemeSelect } from '@/components/GoThemeSelect'
-import { GoLangSelect } from '@/components/GoLangSelect'
 import { LayoutHeader } from '@/layout/components/LayoutHeader'
 import { LayoutFooter } from '@/layout/components/LayoutFooter'
 import { GoViewProAI } from '@/components/Tips/GoViewProAI'
 import { PageEnum } from '@/enums/pageEnum'
-import { StorageEnum } from '@/enums/storageEnum'
+import { ResultEnum } from '@/enums/httpEnum'
 import { icon } from '@/plugins'
-import { routerTurnByName } from '@/utils'
-
-import { loginApi } from '@/api/path'
+import {
+  routerTurnByName,
+  resolveLoginRedirect,
+  readRememberedUsername,
+  saveRememberedUsername,
+  clearRememberedUsername
+} from '@/utils'
+import { captchaApi, getInfoApi, loginApi } from '@/api/path'
+import type { LoginUserInfo } from '@/api/path/system'
 
 const { PersonOutlineIcon, LockClosedOutlineIcon } = icon.ionicons5
 
 const formRef = ref()
 const loading = ref(false)
-const autoLogin = ref(true)
 const show = ref(false)
 const showBg = ref(false)
+const captchaImage = ref('')
+const rememberedUsername = readRememberedUsername()
+const rememberAccount = ref(!!rememberedUsername)
 const systemStore = useSystemStore()
+const route = useRoute()
+const router = useRouter()
 
 const t = window['$t']
 
 const formInline = reactive({
-  username: 'admin',
-  password: '123456',
+  username: rememberedUsername,
+  password: '',
+  verCode: '',
+  verKey: '',
 })
 
 const rules = {
@@ -159,6 +193,11 @@ const rules = {
   password: {
     required: true,
     message: t('global.form_password'),
+    trigger: 'blur',
+  },
+  verCode: {
+    required: true,
+    message: t('login.form_captcha'),
     trigger: 'blur',
   },
 }
@@ -194,43 +233,88 @@ const shuffleHandle = () => {
   }, carouselInterval)
 }
 
+const persistSession = (
+  tokenValue: string,
+  tokenName: string,
+  userinfo: Partial<LoginUserInfo>
+) => {
+  systemStore.setItem(SystemStoreEnum.USER_INFO, {
+    [SystemStoreUserInfoEnum.USER_TOKEN]: tokenValue,
+    [SystemStoreUserInfoEnum.TOKEN_NAME]: tokenName,
+    [SystemStoreUserInfoEnum.USER_ID]: userinfo.id,
+    [SystemStoreUserInfoEnum.USER_NAME]: userinfo.username,
+    [SystemStoreUserInfoEnum.NICK_NAME]: userinfo.nickname,
+  })
+}
+
+const refreshCaptcha = async () => {
+  const res = await captchaApi()
+  if (res && res.code === ResultEnum.SUCCESS && res.data) {
+    captchaImage.value = res.data.image
+    formInline.verKey = res.data.key
+  } else {
+    captchaImage.value = ''
+    formInline.verKey = ''
+  }
+  formInline.verCode = ''
+}
+
 // 登录
 const handleSubmit = async (e: Event) => {
   e.preventDefault()
   formRef.value.validate(async (errors: any) => {
-    if (!errors) {
-      const { username, password } = formInline
-      loading.value = true
-      // 提交请求
+    if (errors) {
+      window['$message'].error(t('login.login_message'))
+      return
+    }
+    const { username, password, verCode, verKey } = formInline
+    loading.value = true
+    try {
       const res = await loginApi({
         username,
-        password
+        password,
+        verCode,
+        verKey
       })
-      if(res && res.data) {
-        const { tokenValue, tokenName } = res.data.token
-        const { nickname, username, id } = res.data.userinfo
+      if (res?.code !== ResultEnum.SUCCESS || !res.data?.token) {
+        await refreshCaptcha()
+        return
+      }
 
-        // 存储到 pinia 
-        systemStore.setItem(SystemStoreEnum.USER_INFO, {
-          [SystemStoreUserInfoEnum.USER_TOKEN]: tokenValue,
-          [SystemStoreUserInfoEnum.TOKEN_NAME]: tokenName,
-          [SystemStoreUserInfoEnum.USER_ID]: id,
-          [SystemStoreUserInfoEnum.USER_NAME]: username,
-          [SystemStoreUserInfoEnum.NICK_NAME]: nickname,
-          t
-        })
-        
-        window['$message'].success(t('login.login_success'))
+      const { tokenValue, tokenName } = res.data.token
+      let userinfo = res.data.userinfo || {}
+      persistSession(tokenValue, tokenName, userinfo)
+
+      const infoRes = await getInfoApi()
+      if (infoRes?.code === ResultEnum.SUCCESS && infoRes.data) {
+        userinfo = infoRes.data
+        persistSession(tokenValue, tokenName, userinfo)
+      }
+
+      if (rememberAccount.value) {
+        saveRememberedUsername(username)
+      } else {
+        clearRememberedUsername()
+      }
+
+      window['$message'].success(t('login.login_success'))
+      const redirect = resolveLoginRedirect(route.query.redirect)
+      if (redirect) {
+        router.replace(redirect)
+      } else {
         routerTurnByName(PageEnum.BASE_HOME_NAME, true)
       }
+    } catch {
+      await refreshCaptcha()
+    } finally {
       loading.value = false
-    } else {
-      window['$message'].error(t('login.login_message'))
     }
   })
 }
 
 onMounted(() => {
+  refreshCaptcha()
+
   setTimeout(() => {
     show.value = true
   }, 300)
@@ -307,6 +391,39 @@ $carousel-image-height: 60vh;
         text-align: center;
         height: $account-img-height;
         margin-bottom: 20px;
+      }
+
+      .login-captcha {
+        display: flex;
+        align-items: center;
+        width: 100%;
+        column-gap: 12px;
+        &-input {
+          width: 53%;
+          flex: 0 0 53%;
+        }
+        &-image {
+          flex: 1;
+          height: 40px;
+          overflow: hidden;
+          cursor: pointer;
+          img,
+          span {
+            display: block;
+            width: 100%;
+            height: 40px;
+            object-fit: cover;
+            line-height: 40px;
+            text-align: center;
+            font-size: 12px;
+          }
+        }
+      }
+
+      .login-remember-hint {
+        margin-top: 4px;
+        font-size: 12px;
+        opacity: 0.7;
       }
     }
   }

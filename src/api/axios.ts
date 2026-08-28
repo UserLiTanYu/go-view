@@ -72,8 +72,10 @@ axiosInstance.interceptors.response.use(
       return Promise.resolve(res.data)
     }
 
-    // 提示错误
-    window['$message'].error(window['$t']((res.data as any).msg))
+    // 提示错误（后端业务文案优先，其次 i18n key）
+    const payload = res.data as { msg?: string; message?: string }
+    const errText = payload.message || payload.msg
+    window['$message'].error(errText ? window['$t'](errText) : window['$t']('http.error_message'))
     return Promise.resolve(res.data)
   },
   (err: AxiosError) => {

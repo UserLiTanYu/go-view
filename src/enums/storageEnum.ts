@@ -3,6 +3,8 @@ export enum StorageEnum {
   GO_SETTING_STORE = 'GO_SETTING',
   // 登录信息
   GO_SYSTEM_STORE = 'GO_SYSTEM',
+  // 记住账号（不含密码）
+  GO_LOGIN_REMEMBER = 'GO_LOGIN_REMEMBER',
   // 语言
   GO_LANG_STORE = 'GO_LANG',
   // 当前选择的主题

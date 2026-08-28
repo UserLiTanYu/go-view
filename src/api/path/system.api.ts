@@ -1,12 +1,35 @@
 import { http } from '@/api/http'
 import { httpErrorHandle } from '@/utils'
 import { RequestHttpEnum, ModuleTypeEnum } from '@/enums/httpEnum'
-import { LoginResult } from './system'
+import { LoginParams, LoginResult, LoginUserInfo } from './system'
+
+// * 验证码
+export const captchaApi = async () => {
+  try {
+    const res = await http(RequestHttpEnum.GET)<{
+      key: string
+      image: string
+    }>(`${ModuleTypeEnum.SYSTEM}/captcha`)
+    return res
+  } catch (err) {
+    httpErrorHandle()
+  }
+}
 
 // * 登录
-export const loginApi = async (data: object) => {
+export const loginApi = async (data: LoginParams) => {
   try {
     const res = await http(RequestHttpEnum.POST)<LoginResult>(`${ModuleTypeEnum.SYSTEM}/login`, data)
+    return res
+  } catch (err) {
+    httpErrorHandle()
+  }
+}
+
+// * 当前用户
+export const getInfoApi = async () => {
+  try {
+    const res = await http(RequestHttpEnum.GET)<LoginUserInfo>(`${ModuleTypeEnum.SYSTEM}/getInfo`)
     return res
   } catch (err) {
     httpErrorHandle()

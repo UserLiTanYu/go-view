@@ -70,7 +70,8 @@ const renderUserInfo = () => {
                 default: () => {
                     const info = getLocalStorage(StorageEnum.GO_SYSTEM_STORE)
                     if (info) {
-                        return info[SystemStoreEnum.USER_INFO][SystemStoreUserInfoEnum.USER_NAME];
+                        const user = info[SystemStoreEnum.USER_INFO]
+                        return user[SystemStoreUserInfoEnum.NICK_NAME] || user[SystemStoreUserInfoEnum.USER_NAME]
                     }
                     else {
                         return 'admin';
